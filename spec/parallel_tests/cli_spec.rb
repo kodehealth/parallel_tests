@@ -85,6 +85,10 @@ describe ParallelTests::CLI do
       expect(call(["test", "--quiet"])).to eq(defaults.merge(quiet: true))
     end
 
+    it "parses --dashboard" do
+      expect(call(["test", "--dashboard"])).to eq(defaults.merge(dashboard: true))
+    end
+
     it "fails if both --verbose and --quiet are present" do
       expect { call(["test", "--verbose", "--quiet"]) }.to raise_error(RuntimeError)
     end
@@ -193,6 +197,65 @@ describe ParallelTests::CLI do
           end
         end
       end
+    end
+  end
+
+  describe "#validate_dashboard_support!" do
+    it "allows dashboard for rspec on a tty" do
+      subject.instance_variable_set(:@runner, ParallelTests::RSpec::Runner)
+
+      expect do
+        subject.send(:validate_dashboard_support!, dashboard: true)
+      end.not_to raise_error
+    end
+
+    it "raises when dashboard is used with a non-rspec runner" do
+      subject.instance_variable_set(:@runner, ParallelTests::Test::Runner)
+
+      expect do
+        subject.send(:validate_dashboard_support!, dashboard: true)
+      end.to raise_error(RuntimeError, /only supported with --type rspec/)
+    end
+
+    it "allows dashboard without a tty so it can fall back to plain text output" do
+      subject.instance_variable_set(:@runner, ParallelTests::RSpec::Runner)
+
+      expect do
+        subject.send(:validate_dashboard_support!, dashboard: true)
+      end.not_to raise_error
+    end
+  end
+
+  describe "#dashboard_mode" do
+    it "uses interactive mode on a tty by default" do
+      allow($stdout).to receive(:tty?).and_return(true)
+      ENV.delete('CI')
+      ENV.delete('PARALLEL_TESTS_DASHBOARD_MODE')
+
+      expect(subject.send(:dashboard_mode)).to eq(:interactive)
+    end
+
+    it "uses plain mode in ci" do
+      allow($stdout).to receive(:tty?).and_return(true)
+      ENV['CI'] = '1'
+      ENV.delete('PARALLEL_TESTS_DASHBOARD_MODE')
+
+      expect(subject.send(:dashboard_mode)).to eq(:plain)
+    end
+
+    it "uses plain mode without a tty" do
+      allow($stdout).to receive(:tty?).and_return(false)
+      ENV.delete('CI')
+      ENV.delete('PARALLEL_TESTS_DASHBOARD_MODE')
+
+      expect(subject.send(:dashboard_mode)).to eq(:plain)
+    end
+
+    it "respects PARALLEL_TESTS_DASHBOARD_MODE override" do
+      allow($stdout).to receive(:tty?).and_return(false)
+      ENV['PARALLEL_TESTS_DASHBOARD_MODE'] = 'interactive'
+
+      expect(subject.send(:dashboard_mode)).to eq(:interactive)
     end
   end
 

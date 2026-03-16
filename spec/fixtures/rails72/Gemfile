@@ -15,4 +15,6 @@ gem 'railties', rails_version
 
 gem 'sqlite3', '~> 1.7.3' # last before 2.0 which has weird install errors
 gem 'tzinfo-data'
+gem 'cgi' # extracted stdlib needed by rack on Ruby 4
+gem 'tsort' # extracted stdlib warning in Rails/Ruby 4
 gem 'parallel_tests', path: "../../../", group: :development

@@ -2,8 +2,10 @@
 require 'optparse'
 require 'tempfile'
 require 'parallel_tests'
+require 'parallel_tests/cli/dashboard'
 require 'shellwords'
 require 'pathname'
+require 'tmpdir'
 
 module ParallelTests
   class CLI
@@ -18,6 +20,7 @@ module ParallelTests
       num_processes = (num_processes * ParallelTests.determine_multiple(options[:multiply_processes])).round
 
       options[:first_is_1] ||= first_is_1?
+      validate_dashboard_support!(options)
 
       if options[:execute]
         execute_command_in_parallel(options[:execute], num_processes, options)
@@ -56,10 +59,12 @@ module ParallelTests
     def execute_in_parallel(items, num_processes, options)
       Tempfile.open 'parallel_tests-lock' do |lock|
         ParallelTests.with_pid_file do
-          simulate_output_for_ci options[:serialize_stdout] do
+          simulate_output_for_ci options[:serialize_stdout] && !options[:dashboard_runner] do
             Parallel.map_with_index(items, in_threads: num_processes) do |item, index|
+              options[:dashboard_runner]&.worker_started(index)
               result = yield(item, index)
-              reprint_output(result, lock.path) if options[:serialize_stdout]
+              options[:dashboard_runner]&.worker_finished(index, exit_status: result[:exit_status])
+              reprint_output(result, lock.path) if options[:serialize_stdout] && !options[:dashboard_runner]
               ParallelTests.stop_all_processes if options[:fail_fast] && result[:exit_status] != 0
               result
             end
@@ -80,11 +85,21 @@ module ParallelTests
           num_processes = 1
         end
 
-        report_number_of_tests(groups) unless options[:quiet]
-        test_results = execute_in_parallel(groups, groups.size, options) do |group, index|
-          run_tests(group, index, num_processes, options)
+        with_dashboard(groups, options) do |dashboard|
+          report_number_of_tests(groups) unless options[:quiet] || dashboard
+
+          dashboard&.start
+          begin
+            test_results = execute_in_parallel(groups, groups.size, options) do |group, index|
+              run_tests(group, index, num_processes, options)
+            end
+          ensure
+            dashboard&.stop
+          end
+
+          report_results(test_results, options) unless options[:quiet]
+          report_dashboard_failures(test_results) if dashboard
         end
-        report_results(test_results, options) unless options[:quiet]
       end
 
       if options[:quiet]
@@ -135,6 +150,35 @@ module ParallelTests
       end
     end
 
+    def with_dashboard(groups, options)
+      return yield unless options[:dashboard]
+
+      Dir.mktmpdir('parallel_tests-dashboard') do |dir|
+        event_files = groups.each_index.to_h do |index|
+          path = File.join(dir, "worker-#{index + 1}.jsonl")
+          File.write(path, '')
+          [index, path]
+        end
+
+        mode = dashboard_mode
+        options[:dashboard_event_files] = event_files
+        options[:dashboard_runner] = ParallelTests::CLI::Dashboard.new(
+          groups: groups,
+          event_files: event_files,
+          mode: mode,
+          use_colors: mode == :interactive && use_colors?
+        )
+        options[:dashboard_serialize_stdout_was] = options[:serialize_stdout]
+        options[:serialize_stdout] = true
+
+        yield options[:dashboard_runner]
+      ensure
+        options[:serialize_stdout] = options.delete(:dashboard_serialize_stdout_was)
+        options.delete(:dashboard_event_files)
+        options.delete(:dashboard_runner)
+      end
+    end
+
     def lock(lockfile)
       File.open(lockfile) do |lock|
         lock.flock File::LOCK_EX
@@ -151,6 +195,19 @@ module ParallelTests
       puts @runner.summarize_results(results)
 
       report_failure_rerun_commmand(test_results, options)
+    end
+
+    def report_dashboard_failures(test_results)
+      failing_sets = test_results.reject { |result| result[:exit_status] == 0 }
+      return if failing_sets.empty?
+
+      puts "\nFailed worker output:\n"
+      failing_sets.each do |result|
+        worker_label = result.dig(:env, 'TEST_ENV_NUMBER')
+        worker_label = '1' if worker_label.to_s.empty?
+        puts "--- worker #{worker_label} ---"
+        puts result[:stdout]
+      end
     end
 
     def report_failure_rerun_commmand(test_results, options)
@@ -188,6 +245,12 @@ module ParallelTests
     # exit with correct status code so rake parallel:test && echo 123 works
     def any_test_failed?(test_results)
       test_results.any? { |result| result[:exit_status] != 0 }
+    end
+
+    def validate_dashboard_support!(options)
+      return unless options[:dashboard]
+
+      raise "--dashboard is currently only supported with --type rspec" unless @runner&.name == 'ParallelTests::RSpec::Runner'
     end
 
     def parse_options!(argv)
@@ -306,6 +369,7 @@ module ParallelTests
         ) { |pattern| options[:suffix] = /#{pattern}/ }
 
         opts.on("--serialize-stdout", "Serialize stdout output, nothing will be written until everything is done") { options[:serialize_stdout] = true }
+        opts.on("--dashboard", "Show a live worker dashboard for RSpec runs (TTY gets interactive UI, CI/non-TTY gets plain text)") { options[:dashboard] = true }
         opts.on("--prefix-output-with-test-env-number", "Prefixes test env number to the output when not using --serialize-stdout") { options[:prefix_output_with_test_env_number] = true }
         opts.on("--combine-stderr", "Combine stderr into stdout, useful in conjunction with --serialize-stdout") { options[:combine_stderr] = true }
         opts.on("--non-parallel", "execute same commands but do not in parallel, needs --exec") { options[:non_parallel] = true }
@@ -454,6 +518,17 @@ module ParallelTests
 
     def use_colors?
       $stdout.tty?
+    end
+
+    def dashboard_mode
+      override = ENV['PARALLEL_TESTS_DASHBOARD_MODE']
+      return override.to_sym if %w[interactive plain].include?(override)
+
+      if ENV['CI'] || !$stdout.tty?
+        :plain
+      else
+        :interactive
+      end
     end
 
     def first_is_1?

@@ -84,6 +84,9 @@ module ParallelTests
             "PARALLEL_TEST_GROUPS" => num_processes.to_s,
             "PARALLEL_PID_FILE" => ParallelTests.pid_file_path
           )
+          if (dashboard_event_files = options[:dashboard_event_files])
+            env["PARALLEL_TESTS_DASHBOARD_EVENT_LOG"] = dashboard_event_files.fetch(process_number)
+          end
           cmd = ["nice", *cmd] if options[:nice]
 
           # being able to run with for example `-output foo-$TEST_ENV_NUMBER` worked originally and is convenient

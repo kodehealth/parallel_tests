@@ -198,6 +198,22 @@ Add the following to your `.rspec_parallel` (or `.rspec`), but can also be used 
 
       --format ParallelTests::RSpec::VerboseLogger
 
+RSpec: Dashboard
+-----------------------
+
+Show a live per-worker dashboard for RSpec runs directly in the terminal.
+
+```bash
+parallel_rspec --dashboard spec
+parallel_rspec -n 10 --dashboard spec
+```
+
+The dashboard keeps one row per worker, updates pass/fail/pending counts live, shows per-worker example progress like `128/143` with a wider pseudo progress bar, turns red as soon as a worker sees a failure, and prints failed worker output after the run finishes.
+
+On a local TTY it renders as an interactive dashboard. In CI or any non-TTY environment it automatically falls back to a plain final summary like `dashboard workers=4 ...` plus one `worker=...` line per worker, so logs stay tidy and machine-friendly.
+
+`--dashboard` is currently RSpec-only.
+
 
 Cucumber: FailuresLogger
 -----------------------
@@ -284,6 +300,7 @@ Options are:
                                      '_spec.rb$' - matches rspec files
                                      '_(test|spec).rb$' - matches test or spec files
         --serialize-stdout           Serialize stdout output, nothing will be written until everything is done
+        --dashboard                  Show a live worker dashboard for RSpec runs (TTY gets interactive UI, CI/non-TTY gets plain text)
         --prefix-output-with-test-env-number
                                      Prefixes test env number to the output when not using --serialize-stdout
         --combine-stderr             Combine stderr into stdout, useful in conjunction with --serialize-stdout

@@ -274,6 +274,18 @@ describe 'CLI' do
     expect(result).not_to match(/TEST2.*TEST1.*TEST2/m)
   end
 
+  it "falls back to a final plain dashboard summary without a tty" do
+    write 'spec/xxx_spec.rb', 'describe("it"){it("should"){sleep 0.1; expect(true).to eq(true)}}'
+    write 'spec/xxx2_spec.rb', 'describe("it"){it("should"){sleep 0.2; expect(true).to eq(true)}}'
+    result = run_tests "spec", type: 'rspec', add: ["--dashboard"]
+
+    expect(result).to include_exactly_times(/^dashboard workers=2.*$/i, 1)
+    expect(result).to include_exactly_times(/^worker=1 status=.*$/i, 1)
+    expect(result).to include_exactly_times(/^worker=2 status=.*$/i, 1)
+    expect(result).not_to include("\e[")
+    expect(result).to include('2 examples, 0 failures')
+  end
+
   it "can show simulated output when serializing stdout" do
     write 'spec/xxx_spec.rb', 'describe("it"){it("should"){sleep 0.5; puts "TEST1"}}'
     write 'spec/xxx2_spec.rb', 'describe("it"){it("should"){sleep 1; puts "TEST2"}}'

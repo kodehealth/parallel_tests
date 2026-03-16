@@ -66,6 +66,11 @@ describe ParallelTests::RSpec::Runner do
       call('xxx', 1, 22, test_options: ['-f', 'n'])
     end
 
+    it "adds the dashboard formatter when enabled" do
+      should_run_with ["rspec"], "--format", "ParallelTests::RSpec::DashboardLogger"
+      call('xxx', 1, 22, dashboard: true)
+    end
+
     it "returns the output" do
       expect(ParallelTests::RSpec::Runner).to receive(:execute_command).and_return x: 1
       expect(call('xxx', 1, 22, {})).to eq({ x: 1 })

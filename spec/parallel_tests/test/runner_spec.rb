@@ -485,6 +485,19 @@ describe ParallelTests::Test::Runner do
       end
     end
 
+    it 'sets PARALLEL_TESTS_DASHBOARD_EVENT_LOG when dashboard output is enabled' do
+      run_with_file("puts File.basename(ENV['PARALLEL_TESTS_DASHBOARD_EVENT_LOG'])") do |path|
+        result = call(
+          ["ruby", path],
+          1,
+          4,
+          dashboard_event_files: { 1 => '/tmp/worker-2.jsonl' }
+        )
+        expect(result[:stdout].chomp).to eq('worker-2.jsonl')
+        expect(result[:exit_status]).to eq(0)
+      end
+    end
+
     it "skips reads from stdin" do
       skip "hangs on normal ruby, works on jruby" unless RUBY_PLATFORM == "java"
       run_with_file("$stdin.read; puts 123") do |path|

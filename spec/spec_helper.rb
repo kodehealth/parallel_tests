@@ -217,8 +217,10 @@ RSpec.configure do |config|
   config.after do
     ENV.delete "PARALLEL_TEST_GROUPS"
     ENV.delete "PARALLEL_TEST_PROCESSORS"
+    ENV.delete "PARALLEL_TESTS_DASHBOARD_MODE"
     ENV.delete "PARALLEL_TESTS_EXECUTABLE"
     ENV.delete "TEST_ENV_NUMBER"
     ENV.delete "RAILS_ENV"
+    ENV.delete "CI"
   end
 end
